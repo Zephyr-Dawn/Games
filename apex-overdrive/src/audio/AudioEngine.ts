@@ -301,6 +301,21 @@ export class AudioEngine {
     }, 110);
   }
 
+  playEngineRev(): void {
+    this.playTone(88, 340, 0.42, 'sawtooth', 0.18);
+    setTimeout(() => {
+      this.playTone(340, 125, 0.35, 'sawtooth', 0.12);
+    }, 360);
+  }
+
+  playEliminationBeep(isKnockout: boolean): void {
+    if (isKnockout) {
+      this.playTone(220, 75, 0.48, 'sawtooth', 0.24);
+    } else {
+      this.playTone(760, 720, 0.1, 'square', 0.12);
+    }
+  }
+
   dispose(): void {
     this.ctx?.close();
     this.ctx = null;

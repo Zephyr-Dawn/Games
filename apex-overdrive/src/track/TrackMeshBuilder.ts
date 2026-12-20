@@ -1,6 +1,5 @@
 import * as THREE from 'three';
 import { TrackSpline } from './TrackSpline';
-import { TrackZoneType } from '../types/game';
 import {
   createBoostPadTexture,
   createChevronSignTexture,
@@ -17,9 +16,14 @@ export interface BuiltTrack {
   dispose: () => void;
 }
 
-export function buildTrackMesh(spline: TrackSpline, maxAnisotropy = 16): BuiltTrack {
+export function buildTrackMesh(spline: TrackSpline, maxAnisotropy = 8): BuiltTrack {
   const group = new THREE.Group();
   const disposables: Array<{ dispose: () => void }> = [];
+  const biome = spline.def.biome;
+
+  const accentHex = biome === 'canyon' ? '#f59e0b' : biome === 'orbital' ? '#56f0d8' : '#38d9f5';
+  const streetEmissive = biome === 'canyon' ? '#2c1c0f' : biome === 'orbital' ? '#102c36' : '#132436';
+  const lampHex = biome === 'canyon' ? '#ffd39b' : biome === 'orbital' ? '#cffafe' : '#dbeeff';
 
   const streetTex = createStreetRoadTexture(maxAnisotropy);
   const streetRoughTex = createStreetRoughnessTexture(maxAnisotropy);
@@ -27,9 +31,14 @@ export function buildTrackMesh(spline: TrackSpline, maxAnisotropy = 16): BuiltTr
   const boostTex = createBoostPadTexture(maxAnisotropy);
   const startTex = createStartLineTexture(maxAnisotropy);
   const chevronTex = createChevronSignTexture('#f59e0b', maxAnisotropy);
-  const signSectorTex = createOverheadSignTexture('SECTOR 01 // SKYWAY', 'HIGH-SPEED EXPRESSWAY', '#38d9f5', maxAnisotropy);
+  const signSectorTex = createOverheadSignTexture(
+    `${spline.def.name}`,
+    biome === 'canyon' ? 'DESERT EXPRESSWAY' : biome === 'orbital' ? 'ORBITAL SKYWAY' : 'HIGH-SPEED EXPRESSWAY',
+    accentHex,
+    maxAnisotropy
+  );
   const signMaglevTex = createOverheadSignTexture('MAGLEV CORRIDOR', 'ANTI-GRAVITY ENGAGED', '#a78bfa', maxAnisotropy);
-  const signTunnelTex = createOverheadSignTexture('TUNNEL APPROACH', 'REDUCED CLEARANCE · SPEED ZONE', '#5fcbe8', maxAnisotropy);
+  const signTunnelTex = createOverheadSignTexture('TUNNEL APPROACH', 'REDUCED CLEARANCE · SPEED ZONE', accentHex, maxAnisotropy);
 
   disposables.push(
     streetTex,
@@ -43,42 +52,46 @@ export function buildTrackMesh(spline: TrackSpline, maxAnisotropy = 16): BuiltTr
     signTunnelTex
   );
 
-  // Clean damp highway tarmac catching realistic twilight environment reflections
   const streetMat = new THREE.MeshStandardMaterial({
     map: streetTex,
     roughnessMap: streetRoughTex,
     roughness: 0.48,
     metalness: 0.28,
-    emissive: new THREE.Color('#132436'),
+    emissive: new THREE.Color(streetEmissive),
     emissiveMap: streetTex,
     emissiveIntensity: 0.22,
   });
 
-  // Machined dark titanium maglev deck (subtle glow, crisp panel lines)
   const maglevMat = new THREE.MeshStandardMaterial({
     map: maglevTex,
     roughness: 0.34,
     metalness: 0.62,
     emissive: new THREE.Color('#34488a'),
     emissiveMap: maglevTex,
-    emissiveIntensity: 0.46,
+    emissiveIntensity: 0.44,
   });
 
   const concreteMat = new THREE.MeshStandardMaterial({
-    color: '#232b38',
+    color: biome === 'canyon' ? '#3d302a' : biome === 'orbital' ? '#2c384a' : '#232b38',
     roughness: 0.78,
-    metalness: 0.12,
+    metalness: 0.14,
     side: THREE.DoubleSide,
   });
 
   const brushedSteelMat = new THREE.MeshStandardMaterial({
-    color: '#465366',
+    color: biome === 'orbital' ? '#6c7c94' : '#465366',
     roughness: 0.36,
     metalness: 0.84,
   });
 
+  const cableMat = new THREE.MeshStandardMaterial({
+    color: '#94a3b8',
+    roughness: 0.35,
+    metalness: 0.88,
+  });
+
   const barrierGlassCyan = new THREE.MeshBasicMaterial({
-    color: '#48a4c9',
+    color: accentHex,
     transparent: true,
     opacity: 0.1,
     side: THREE.DoubleSide,
@@ -94,15 +107,15 @@ export function buildTrackMesh(spline: TrackSpline, maxAnisotropy = 16): BuiltTr
   });
 
   const ledNormalMat = new THREE.MeshStandardMaterial({
-    color: '#38d9f5',
-    emissive: '#38d9f5',
+    color: accentHex,
+    emissive: accentHex,
     emissiveIntensity: 1.25,
     roughness: 0.2,
   });
   const ledAlertMat = new THREE.MeshStandardMaterial({
     color: '#f59e0b',
     emissive: '#f59e0b',
-    emissiveIntensity: 1.5,
+    emissiveIntensity: 1.45,
     roughness: 0.2,
   });
   const ledMaglevMat = new THREE.MeshStandardMaterial({
@@ -111,10 +124,16 @@ export function buildTrackMesh(spline: TrackSpline, maxAnisotropy = 16): BuiltTr
     emissiveIntensity: 1.35,
     roughness: 0.2,
   });
+  const lampHeadMat = new THREE.MeshStandardMaterial({
+    color: lampHex,
+    emissive: lampHex,
+    emissiveIntensity: 1.4,
+    roughness: 0.2,
+  });
   const tunnelCeilingLedMat = new THREE.MeshStandardMaterial({
-    color: '#d8efff',
-    emissive: '#8fd8ff',
-    emissiveIntensity: 1.25,
+    color: '#e0f2fe',
+    emissive: accentHex,
+    emissiveIntensity: 1.18,
     roughness: 0.2,
   });
 
@@ -123,11 +142,13 @@ export function buildTrackMesh(spline: TrackSpline, maxAnisotropy = 16): BuiltTr
     maglevMat,
     concreteMat,
     brushedSteelMat,
+    cableMat,
     barrierGlassCyan,
     barrierGlassMag,
     ledNormalMat,
     ledAlertMat,
     ledMaglevMat,
+    lampHeadMat,
     tunnelCeilingLedMat
   );
 
@@ -211,7 +232,6 @@ export function buildTrackMesh(spline: TrackSpline, maxAnisotropy = 16): BuiltTr
       pushQuad(streetPos, streetNorm, streetUV, streetIdx, p0, p1, p2, p3, avgUp, v0, v1);
     }
 
-    // Chamfered trapezoidal viaduct concrete box girder underneath deck
     const lipOut = 0.85;
     const soffitIn = 2.6;
     const girderDepth = -2.2;
@@ -225,16 +245,12 @@ export function buildTrackMesh(spline: TrackSpline, maxAnisotropy = 16): BuiltTr
     b2.copy(p2).addScaledVector(b.right, soffitIn).addScaledVector(b.up, girderDepth);
     b3.copy(p3).addScaledVector(b.right, -soffitIn).addScaledVector(b.up, girderDepth);
 
-    // Flat bottom soffit
     pushQuad(deckPos, null, null, deckIdx, b1, b0, b3, b2, avgUp, 0, 1);
-    // Sloped trapezoidal webs
     pushQuad(deckPos, null, null, deckIdx, b0, s0, b2, s2, avgUp, 0, 1);
     pushQuad(deckPos, null, null, deckIdx, s1, b1, s3, b3, avgUp, 0, 1);
-    // Road edge curb caps
     pushQuad(deckPos, null, null, deckIdx, s0, p0, s2, p2, avgUp, 0, 1);
     pushQuad(deckPos, null, null, deckIdx, p1, s1, p3, s3, avgUp, 0, 1);
 
-    // Subtle dark-tinted safety glass barrier panels
     const railH = a.zone === 'maglev' ? 1.85 : 1.55;
     const targetRailPos = a.zone === 'maglev' ? railMagPos : railCyanPos;
     const targetRailIdx = a.zone === 'maglev' ? railMagIdx : railCyanIdx;
@@ -271,17 +287,22 @@ export function buildTrackMesh(spline: TrackSpline, maxAnisotropy = 16): BuiltTr
   finalizeRibbon(railCyanPos, null, null, railCyanIdx, barrierGlassCyan);
   finalizeRibbon(railMagPos, null, null, railMagIdx, barrierGlassMag);
 
-  // Twin brushed-steel guardrail crash beams, stanchion posts, & thin precision LED top strip
   const railBeamGeo = new THREE.BoxGeometry(0.18, 0.2, dsStep * 2.08);
   const ledGeo = new THREE.BoxGeometry(0.12, 0.12, dsStep * 2.08);
   const postGeo = new THREE.BoxGeometry(0.24, 1.8, 0.26);
-  disposables.push(railBeamGeo, ledGeo, postGeo);
+  const lampPoleGeo = new THREE.BoxGeometry(0.2, 6.2, 0.2);
+  const lampArmGeo = new THREE.BoxGeometry(2.1, 0.16, 0.18);
+  const lampHeadGeo = new THREE.BoxGeometry(0.95, 0.1, 0.28);
+  disposables.push(railBeamGeo, ledGeo, postGeo, lampPoleGeo, lampArmGeo, lampHeadGeo);
 
   const beamMats: THREE.Matrix4[] = [];
   const postMats: THREE.Matrix4[] = [];
   const ledNormalMats: THREE.Matrix4[] = [];
   const ledAlertMats: THREE.Matrix4[] = [];
   const ledMaglevMats: THREE.Matrix4[] = [];
+  const lampPoleMats: THREE.Matrix4[] = [];
+  const lampArmMats: THREE.Matrix4[] = [];
+  const lampHeadMats: THREE.Matrix4[] = [];
 
   const basisMat = new THREE.Matrix4();
   const posTmp = new THREE.Vector3();
@@ -295,25 +316,18 @@ export function buildTrackMesh(spline: TrackSpline, maxAnisotropy = 16): BuiltTr
 
     const railH = f.zone === 'maglev' ? 1.88 : 1.58;
     for (const side of [-1, 1]) {
-      // Lower brushed-steel W-beam crash rail
       const bm = new THREE.Matrix4();
       posTmp.copy(f.position).addScaledVector(f.right, side * (f.halfWidth + 0.42)).addScaledVector(f.up, 0.56);
       bm.compose(posTmp, quatTmp, scaleTmp);
       beamMats.push(bm);
 
-      // Thin crisp LED top edge guide
       const lm = new THREE.Matrix4();
       posTmp.copy(f.position).addScaledVector(f.right, side * (f.halfWidth + 0.46)).addScaledVector(f.up, railH);
       lm.compose(posTmp, quatTmp, scaleTmp);
-      if (f.zone === 'maglev') {
-        ledMaglevMats.push(lm);
-      } else if (Math.abs(f.curvature) > 0.0072 && Math.sign(f.curvature) !== side) {
-        ledAlertMats.push(lm);
-      } else {
-        ledNormalMats.push(lm);
-      }
+      if (f.zone === 'maglev') ledMaglevMats.push(lm);
+      else if (Math.abs(f.curvature) > 0.0072 && Math.sign(f.curvature) !== side) ledAlertMats.push(lm);
+      else ledNormalMats.push(lm);
 
-      // Vertical steel stanchion posts every 4 samples
       if (i % 4 === 0) {
         const pm = new THREE.Matrix4();
         posTmp
@@ -322,6 +336,24 @@ export function buildTrackMesh(spline: TrackSpline, maxAnisotropy = 16): BuiltTr
           .addScaledVector(f.up, railH * 0.5);
         pm.compose(posTmp, quatTmp, new THREE.Vector3(1, railH / 1.8, 1));
         postMats.push(pm);
+      }
+
+      // Highway streetlamp poles outside barriers every ~44m (outside tunnels)
+      if (f.zone !== 'tunnel' && i % 16 === 0) {
+        const lpm = new THREE.Matrix4();
+        posTmp.copy(f.position).addScaledVector(f.right, side * (f.halfWidth + 0.85)).addScaledVector(f.up, 3.1);
+        lpm.compose(posTmp, quatTmp, scaleTmp);
+        lampPoleMats.push(lpm);
+
+        const lam = new THREE.Matrix4();
+        posTmp.copy(f.position).addScaledVector(f.right, side * (f.halfWidth - 0.15)).addScaledVector(f.up, 6.2);
+        lam.compose(posTmp, quatTmp, scaleTmp);
+        lampArmMats.push(lam);
+
+        const lhm = new THREE.Matrix4();
+        posTmp.copy(f.position).addScaledVector(f.right, side * (f.halfWidth - 0.75)).addScaledVector(f.up, 6.1);
+        lhm.compose(posTmp, quatTmp, scaleTmp);
+        lampHeadMats.push(lhm);
       }
     }
   }
@@ -339,8 +371,11 @@ export function buildTrackMesh(spline: TrackSpline, maxAnisotropy = 16): BuiltTr
   addInstanced(ledGeo, ledNormalMat, ledNormalMats);
   addInstanced(ledGeo, ledAlertMat, ledAlertMats);
   addInstanced(ledGeo, ledMaglevMat, ledMaglevMats);
+  addInstanced(lampPoleGeo, brushedSteelMat, lampPoleMats);
+  addInstanced(lampArmGeo, brushedSteelMat, lampArmMats);
+  addInstanced(lampHeadGeo, lampHeadMat, lampHeadMats);
 
-  // Tapered Fluted Concrete Viaduct Piers with Cross-Head Capitals
+  // Tapered Concrete Viaduct Piers with Cross-Head Capitals
   const pierGeo = new THREE.CylinderGeometry(1.15, 1.75, 68, 8);
   const capitalGeo = new THREE.BoxGeometry(19.5, 2.2, 3.6);
   const pierMats: THREE.Matrix4[] = [];
@@ -363,6 +398,69 @@ export function buildTrackMesh(spline: TrackSpline, maxAnisotropy = 16): BuiltTr
   disposables.push(pierGeo, capitalGeo);
   addInstanced(pierGeo, concreteMat, pierMats);
   addInstanced(capitalGeo, concreteMat, capMats);
+
+  // === Signature Cable-Stayed Suspension Bridge Towers (2 landmarks per circuit!) ===
+  const buildBridgeTower = (sampleIdx: number) => {
+    const f = spline.samples[sampleIdx % N];
+    const towerGroup = new THREE.Group();
+    const w = f.halfWidth + 2.8;
+    const towerH = 44;
+
+    const legGeo = new THREE.BoxGeometry(1.8, towerH, 2.4);
+    const crossGeo = new THREE.BoxGeometry(w * 2, 1.6, 2.0);
+    const topBeaconGeo = new THREE.SphereGeometry(0.65, 8, 6);
+    disposables.push(legGeo, crossGeo, topBeaconGeo);
+
+    const lLeg = new THREE.Mesh(legGeo, concreteMat);
+    lLeg.position.set(-w + 1.2, towerH * 0.5 - 6, 0);
+    lLeg.rotation.z = -0.055;
+    const rLeg = new THREE.Mesh(legGeo, concreteMat);
+    rLeg.position.set(w - 1.2, towerH * 0.5 - 6, 0);
+    rLeg.rotation.z = 0.055;
+    towerGroup.add(lLeg, rLeg);
+
+    const crossLow = new THREE.Mesh(crossGeo, brushedSteelMat);
+    crossLow.position.set(0, 15, 0);
+    crossLow.scale.x = 0.94;
+    const crossTop = new THREE.Mesh(crossGeo, brushedSteelMat);
+    crossTop.position.set(0, 31, 0);
+    crossTop.scale.x = 0.85;
+    towerGroup.add(crossLow, crossTop);
+
+    const beacon = new THREE.Mesh(topBeaconGeo, ledNormalMat);
+    beacon.position.set(-w * 0.82, towerH - 5.6, 0);
+    const beaconR = new THREE.Mesh(topBeaconGeo, ledNormalMat);
+    beaconR.position.set(w * 0.82, towerH - 5.6, 0);
+    towerGroup.add(beacon, beaconR);
+
+    // Taut diagonal stay cables descending forward & backward along the deck
+    const cableGeo = new THREE.CylinderGeometry(0.08, 0.08, 1, 6);
+    disposables.push(cableGeo);
+    const upY = new THREE.Vector3(0, 1, 0);
+    for (const side of [-1, 1]) {
+      const anchor = new THREE.Vector3(side * (w - 2.3), 33, 0);
+      for (const dir of [-1, 1]) {
+        for (let k = 1; k <= 4; k++) {
+          const deckPt = new THREE.Vector3(side * (f.halfWidth + 0.5), 1.4, dir * k * 14);
+          const span = new THREE.Vector3().subVectors(deckPt, anchor);
+          const len = span.length();
+          const cable = new THREE.Mesh(cableGeo, cableMat);
+          cable.position.copy(anchor).addScaledVector(span, 0.5);
+          cable.scale.set(1, len, 1);
+          cable.quaternion.setFromUnitVectors(upY, span.normalize());
+          towerGroup.add(cable);
+        }
+      }
+    }
+
+    const m = new THREE.Matrix4().makeBasis(f.right, f.up, f.tangent.clone().negate());
+    towerGroup.position.copy(f.position);
+    towerGroup.quaternion.setFromRotationMatrix(m);
+    group.add(towerGroup);
+  };
+
+  buildBridgeTower(Math.floor(N * 0.62));
+  buildBridgeTower(Math.floor(N * 0.78));
 
   // Tapered Steel Highway Overhead Gantries with crisp Signage Boards
   const buildGantry = (
@@ -411,16 +509,15 @@ export function buildTrackMesh(spline: TrackSpline, maxAnisotropy = 16): BuiltTr
     group.add(archGroup);
   };
 
-  // Curved Arched Structural Tunnel Ribs (replaces boxy square arches!)
   const tunnelSampleRadius = 13.0;
   const tunnelArchGeo = new THREE.TorusGeometry(tunnelSampleRadius, 0.42, 8, 28, Math.PI);
   const tunnelLedArcGeo = new THREE.TorusGeometry(tunnelSampleRadius - 0.48, 0.11, 6, 24, Math.PI * 0.65);
   disposables.push(tunnelArchGeo, tunnelLedArcGeo);
 
-  for (let i = 0; i < N; i += 24) {
+  for (let i = 0; i < N; i += 28) {
     const f = spline.samples[i];
     if (f.zone === 'tunnel') continue;
-    buildGantry(f, i === 72 ? signSectorTex : undefined, false);
+    buildGantry(f, i === 84 ? signSectorTex : undefined, false);
   }
 
   for (let i = 0; i < N; i += 6) {
@@ -437,18 +534,13 @@ export function buildTrackMesh(spline: TrackSpline, maxAnisotropy = 16): BuiltTr
     group.add(ribGroup);
   }
 
-  // Transition portals with crisp signage
   for (const tr of spline.getZoneTransitions()) {
-    if (tr.to === 'maglev') {
-      buildGantry(spline.sampleAt(tr.s), signMaglevTex, true);
-    } else if (tr.to === 'tunnel') {
-      buildGantry(spline.sampleAt(tr.s), signTunnelTex, false);
-    } else if (tr.from === 'maglev') {
-      buildGantry(spline.sampleAt(tr.s), undefined, true);
-    }
+    if (tr.to === 'maglev') buildGantry(spline.sampleAt(tr.s), signMaglevTex, true);
+    else if (tr.to === 'tunnel') buildGantry(spline.sampleAt(tr.s), signTunnelTex, false);
+    else if (tr.from === 'maglev') buildGantry(spline.sampleAt(tr.s), undefined, true);
   }
 
-  // Automatic glowing amber chevron signs on outer barrier of sharp corners
+  // Automatic curve chevron signs
   const chevronGeo = new THREE.PlaneGeometry(6.2, 2.5);
   const chevronMat = new THREE.MeshStandardMaterial({
     map: chevronTex,
@@ -492,7 +584,7 @@ export function buildTrackMesh(spline: TrackSpline, maxAnisotropy = 16): BuiltTr
     strip.rotateX(-Math.PI / 2);
     group.add(strip);
 
-    const startSignTex = createOverheadSignTexture('APEX OVERDRIVE', 'START // FINISH LINE', '#38d9f5', maxAnisotropy);
+    const startSignTex = createOverheadSignTexture('APEX OVERDRIVE', 'START // FINISH LINE', accentHex, maxAnisotropy);
     disposables.push(startSignTex);
     buildGantry(startF, startSignTex, false);
   }
@@ -521,10 +613,10 @@ export function buildTrackMesh(spline: TrackSpline, maxAnisotropy = 16): BuiltTr
     group.add(pad);
   }
 
-  // Sculpted Structural Jump Ramps with Side Rails
+  // Engineered Structural Jump Ramps with side beams & lip lights
   const rampMat = new THREE.MeshStandardMaterial({
     color: '#1e354f',
-    emissive: '#38d9f5',
+    emissive: accentHex,
     emissiveIntensity: 0.35,
     roughness: 0.32,
     metalness: 0.65,
@@ -559,6 +651,19 @@ export function buildTrackMesh(spline: TrackSpline, maxAnisotropy = 16): BuiltTr
     rGeo.computeVertexNormals();
     disposables.push(rGeo);
     group.add(new THREE.Mesh(rGeo, rampMat));
+
+    // Glowing launch-lip bar for unmistakable jump readability
+    const endF = spline.sampleAt(ramp.sStart + ramp.length);
+    const lipGeo = new THREE.BoxGeometry(dMax - dMin, 0.28, 0.55);
+    disposables.push(lipGeo);
+    const lip = new THREE.Mesh(lipGeo, ledNormalMat);
+    lip.position
+      .copy(endF.position)
+      .addScaledVector(endF.right, (dMin + dMax) * 0.5)
+      .addScaledVector(endF.up, ramp.height + 0.16);
+    const lm = new THREE.Matrix4().makeBasis(endF.right, endF.up, endF.tangent.clone().negate());
+    lip.quaternion.setFromRotationMatrix(lm);
+    group.add(lip);
   }
 
   return {

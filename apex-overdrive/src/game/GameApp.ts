@@ -2,7 +2,15 @@ import * as THREE from 'three';
 import { RoomEnvironment } from 'three/examples/jsm/environments/RoomEnvironment.js';
 import { AudioEngine } from '../audio/AudioEngine';
 import { computeAIInput } from '../ai/AIController';
-import { CAR_SPECS, getCarSpecById } from '../config/cars';
+import { applyLiveryToSpec, CAR_SPECS, getCarSpecById } from '../config/cars';
+import {
+  awardRaceXp,
+  computeMedal,
+  isBetterMedal,
+  loadProfile,
+  PilotProfile,
+  saveProfile,
+} from '../config/profile';
 import { FixedLoop } from '../core/FixedLoop';
 import { InputManager } from '../core/InputManager';
 import { EffectsManager } from '../effects/EffectsManager';
@@ -20,6 +28,7 @@ import { BuiltTrack, buildTrackMesh } from '../track/TrackMeshBuilder';
 import { getTrackDefById, TRACK_PRESETS } from '../track/TrackPresets';
 import { TrackSpline } from '../track/TrackSpline';
 import {
+  AIDifficulty,
   AIPersonality,
   CarSpec,
   GameMode,
@@ -29,11 +38,11 @@ import {
   RaceTelemetry,
   VehicleState,
 } from '../types/game';
-import { HUDController } from '../ui/HUDController';
+import { HUDController, HudModeContext } from '../ui/HUDController';
 import { MenuController } from '../ui/MenuController';
 import { buildCyberCity, CyberCity } from '../world/CyberCityBuilder';
+import { EliminationController, GP_SERIES_TRACKS, GrandPrixController } from './ModeManager';
 
-const STORAGE_PREFIX = 'apex-overdrive:best-lap:';
 const AI_PERSONALITIES: AIPersonality[] = [
   'aggressive',
   'apex',
@@ -60,8 +69,13 @@ export class GameApp {
   private readonly hud: HUDController;
   private readonly menu: MenuController;
 
+  private readonly profile: PilotProfile;
+  private readonly elimination = new EliminationController();
+  private readonly grandPrix = new GrandPrixController(GP_SERIES_TRACKS);
+
   private phase: GamePhase = 'menu';
-  private gameMode: GameMode = 'race';
+  private gameMode: GameMode = 'grand-prix';
+  private aiDifficulty: AIDifficulty = 'pro';
   private quality: GraphicsQuality = 'high';
   private selectedCarId = CAR_SPECS[0].id;
   private selectedTrackId = TRACK_PRESETS[0].id;
@@ -70,6 +84,10 @@ export class GameApp {
   private hangarCarMesh: CyberCarMesh | null = null;
   private hangarMorphPreview = false;
   private hangarMorphValue = 0;
+  private hangarRevBoost = 0;
+  private isDraggingOrbit = false;
+  private lastPointerX = 0;
+  private lastPointerY = 0;
 
   // Race world objects
   private trackSpline: TrackSpline | null = null;
@@ -79,7 +97,6 @@ export class GameApp {
   private obstacleGroup: THREE.Group | null = null;
   private vehicles: VehicleState[] = [];
   private carMeshes = new Map<string, CyberCarMesh>();
-  private playerMesh: CyberCarMesh | null = null;
   private pendingEvents: HudEvent[] = [];
 
   private elapsedSec = 0;
@@ -88,6 +105,8 @@ export class GameApp {
   private finishShown = false;
 
   constructor(canvasHost: HTMLElement, hudHost: HTMLElement, menuHost: HTMLElement) {
+    this.profile = loadProfile();
+
     this.renderer = new THREE.WebGLRenderer({
       antialias: true,
       powerPreference: 'high-performance',
@@ -99,7 +118,7 @@ export class GameApp {
     this.maxAnisotropy = Math.min(8, this.renderer.capabilities.getMaxAnisotropy());
     canvasHost.appendChild(this.renderer.domElement);
 
-    // Scoped PBR Image-Based Lighting passed ONLY to hypercar materials (keeps city/road blazing fast & glare-free)
+    // Scoped PBR Image-Based Lighting passed ONLY to hypercar materials
     const pmrem = new THREE.PMREMGenerator(this.renderer);
     const roomEnv = new RoomEnvironment();
     this.envRenderTarget = pmrem.fromScene(roomEnv, 0.04);
@@ -107,6 +126,7 @@ export class GameApp {
     pmrem.dispose();
 
     this.cameraRig = new CameraRig(window.innerWidth / Math.max(1, window.innerHeight));
+    this.cameraRig.setHangarTab('lobby');
     this.postFXRace = new PostFX(this.renderer, this.raceScene, this.cameraRig.camera);
     this.postFXHangar = new PostFX(this.renderer, this.hangarScene, this.cameraRig.camera);
 
@@ -122,10 +142,19 @@ export class GameApp {
     });
 
     this.menu = new MenuController(menuHost, {
+      onTabChange: (tab) => {
+        this.cameraRig.setHangarTab(tab);
+      },
       onSelectCar: (id) => {
         this.audio.unlock();
         this.selectedCarId = id;
         this.rebuildHangarCar();
+      },
+      onSelectLivery: (carId, liveryId) => {
+        this.audio.unlock();
+        this.profile.selectedLiveryByCar[carId] = liveryId;
+        saveProfile(this.profile);
+        if (carId === this.selectedCarId) this.rebuildHangarCar();
       },
       onSelectTrack: (id) => {
         this.audio.unlock();
@@ -134,24 +163,48 @@ export class GameApp {
       onSelectMode: (mode) => {
         this.gameMode = mode;
       },
-      onSelectQuality: (q) => {
-        this.setQuality(q);
+      onSelectDifficulty: (diff) => {
+        this.aiDifficulty = diff;
       },
+      onSelectQuality: (q) => this.setQuality(q),
+      onToggleMute: () => this.toggleMute(),
       onTogglePreviewMorph: () => {
         this.audio.unlock();
         this.hangarMorphPreview = !this.hangarMorphPreview;
         this.audio.playTransform(this.hangarMorphPreview);
         return this.hangarMorphPreview;
       },
+      onRevEngine: () => {
+        this.audio.unlock();
+        this.hangarRevBoost = 1.0;
+        this.audio.playEngineRev();
+      },
+      onGaragePreset: (preset) => this.cameraRig.setGaragePreset(preset),
       onStartRace: () => {
         this.audio.unlock();
+        if (this.gameMode === 'grand-prix') {
+          this.grandPrix.reset();
+          this.selectedTrackId = this.grandPrix.currentTrackId;
+        }
         this.startRace();
       },
+      onNextGrandPrixStage: () => {
+        this.audio.unlock();
+        if (this.grandPrix.advanceStage()) {
+          this.selectedTrackId = this.grandPrix.currentTrackId;
+          this.startRace();
+        }
+      },
       onResume: () => this.resumeRace(),
-      onRestart: () => this.startRace(),
+      onRestart: () => {
+        if (this.gameMode === 'grand-prix') {
+          this.selectedTrackId = this.grandPrix.currentTrackId;
+        }
+        this.startRace();
+      },
       onBackToMenu: () => this.returnToMenu(),
       onToggleMusic: () => this.audio.toggleMusic(),
-      getBestLap: (trackId) => this.loadBestLap(trackId),
+      getProfile: () => this.profile,
     });
 
     this.input.setActions({
@@ -163,12 +216,18 @@ export class GameApp {
       onTogglePause: () => this.togglePause(),
     });
 
+    // Interactive 360° orbit drag & wheel zoom in Lobby / Garage
+    const dom = this.renderer.domElement;
+    dom.addEventListener('pointerdown', this.handlePointerDown);
+    window.addEventListener('pointermove', this.handlePointerMove);
+    window.addEventListener('pointerup', this.handlePointerUp);
+    dom.addEventListener('wheel', this.handleWheel, { passive: true });
     window.addEventListener('resize', this.handleResize);
     window.addEventListener('pointerdown', () => this.audio.unlock(), { once: true });
     window.addEventListener('keydown', () => this.audio.unlock(), { once: true });
 
     this.rebuildHangarCar();
-    this.menu.showMenu();
+    this.menu.showMenu('lobby');
     this.hud.setVisible(false);
 
     this.loop = new FixedLoop({
@@ -178,20 +237,24 @@ export class GameApp {
     this.loop.start();
   }
 
+  private getCurrentPlayerSpec(): CarSpec {
+    const base = getCarSpecById(this.selectedCarId);
+    return applyLiveryToSpec(base, this.profile.selectedLiveryByCar[base.id]);
+  }
+
   private setupHangarScene(): void {
     this.hangarScene.background = new THREE.Color('#090f1d');
     this.hangarScene.fog = new THREE.Fog('#090f1d', 18, 48);
 
-    const amb = new THREE.AmbientLight('#8fb4dc', 0.85);
-    const key = new THREE.DirectionalLight('#eaf5ff', 1.85);
+    const amb = new THREE.AmbientLight('#8fb4dc', 0.9);
+    const key = new THREE.DirectionalLight('#eaf5ff', 1.45);
     key.position.set(7, 10, 8);
-    const rim = new THREE.DirectionalLight('#5fcbe8', 1.4);
+    const rim = new THREE.DirectionalLight('#5fcbe8', 1.25);
     rim.position.set(-7, 5, -6);
-    const top = new THREE.PointLight('#ffffff', 0.85, 22);
-    top.position.set(0, 5.5, 0);
+    const top = new THREE.PointLight('#dceeff', 0.35, 22);
+    top.position.set(0, 6.2, 0);
     this.hangarScene.add(amb, key, rim, top);
 
-    // Sleek cyber turntable pedestal (higher roughness avoids harsh white glare blob)
     const deckGeo = new THREE.CylinderGeometry(4.4, 4.9, 0.35, 64);
     const deckMat = new THREE.MeshStandardMaterial({
       color: '#111827',
@@ -204,19 +267,16 @@ export class GameApp {
 
     const ringGeo = new THREE.TorusGeometry(4.45, 0.055, 12, 64);
     ringGeo.rotateX(Math.PI / 2);
-    const ringMat = new THREE.MeshBasicMaterial({ color: '#38d9f5' });
-    const ring = new THREE.Mesh(ringGeo, ringMat);
+    const ring = new THREE.Mesh(ringGeo, new THREE.MeshBasicMaterial({ color: '#38d9f5' }));
     ring.position.y = 0.02;
     this.hangarScene.add(ring);
 
     const outerRingGeo = new THREE.TorusGeometry(6.8, 0.035, 8, 64);
     outerRingGeo.rotateX(Math.PI / 2);
-    const outerRingMat = new THREE.MeshBasicMaterial({ color: '#334868' });
-    const outerRing = new THREE.Mesh(outerRingGeo, outerRingMat);
+    const outerRing = new THREE.Mesh(outerRingGeo, new THREE.MeshBasicMaterial({ color: '#334868' }));
     outerRing.position.y = -0.05;
     this.hangarScene.add(outerRing);
 
-    // Subtle architectural hangar floor grid
     const grid = new THREE.GridHelper(60, 40, '#223859', '#121d30');
     grid.position.y = -0.36;
     this.hangarScene.add(grid);
@@ -236,7 +296,7 @@ export class GameApp {
       this.hangarScene.remove(this.hangarCarMesh.root);
       this.hangarCarMesh.dispose();
     }
-    this.hangarCarMesh = new CyberCarMesh(getCarSpecById(this.selectedCarId), this.envRenderTarget.texture);
+    this.hangarCarMesh = new CyberCarMesh(this.getCurrentPlayerSpec(), this.envRenderTarget.texture);
     this.hangarScene.add(this.hangarCarMesh.root);
   }
 
@@ -264,7 +324,6 @@ export class GameApp {
       mesh.dispose();
     }
     this.carMeshes.clear();
-    this.playerMesh = null;
     this.vehicles = [];
     this.pendingEvents = [];
     this.effects.resetTrails();
@@ -273,12 +332,12 @@ export class GameApp {
 
   private startRace(): void {
     this.clearRaceWorld();
+    this.elimination.reset();
 
     const trackDef = getTrackDefById(this.selectedTrackId);
     const spline = new TrackSpline(trackDef);
     this.trackSpline = spline;
 
-    // Calibrated linear twilight fog keeps near and mid-ground architecture razor-sharp
     this.raceScene.fog = new THREE.Fog(trackDef.fogHex, 320, 1550);
 
     this.builtTrack = buildTrackMesh(spline, this.maxAnisotropy);
@@ -291,9 +350,8 @@ export class GameApp {
     this.obstacleGroup = this.obstacleSystem.buildMeshes(this.maxAnisotropy);
     this.raceScene.add(this.obstacleGroup);
 
-    // Spawn player & optional AI grid behind s = 0
-    const playerSpec = getCarSpecById(this.selectedCarId);
-    const gridCount = this.gameMode === 'race' ? 6 : 1;
+    const playerSpec = this.getCurrentPlayerSpec();
+    const gridCount = this.gameMode === 'time-attack' ? 1 : 6;
 
     for (let i = 0; i < gridCount; i++) {
       const isPlayer = i === gridCount - 1;
@@ -320,7 +378,6 @@ export class GameApp {
       carMesh.updateFromState(vState, spline, 0);
       this.raceScene.add(carMesh.root);
       this.carMeshes.set(id, carMesh);
-      if (isPlayer) this.playerMesh = carMesh;
     }
 
     const player = this.getPlayer();
@@ -359,13 +416,14 @@ export class GameApp {
   }
 
   private toggleCamera(): void {
-    const mode = this.cameraRig.cycleMode();
-    this.hud.setCameraLabel(mode);
+    this.hud.setCameraLabel(this.cameraRig.cycleMode());
   }
 
-  private toggleMute(): void {
+  private toggleMute(): boolean {
     const muted = this.audio.toggleMute();
     this.hud.setMuteLabel(muted);
+    this.menu.setMuteLabel(muted);
+    return muted;
   }
 
   private setQuality(q: GraphicsQuality): void {
@@ -402,7 +460,70 @@ export class GameApp {
     this.audio.silenceEngine();
     this.hud.setVisible(false);
     this.hud.setCountdown(null);
-    this.menu.showMenu();
+    this.cameraRig.setHangarTab('lobby');
+    this.menu.showMenu('lobby');
+  }
+
+  private finalizeRace(player: VehicleState, spline: TrackSpline, eliminatedOut = false): void {
+    if (this.finishShown) return;
+    this.finishShown = true;
+    this.phase = 'finished';
+
+    const prevBest = this.profile.bestLaps[spline.def.id] ?? null;
+    const isNewRecord = player.bestLapMs !== null && (prevBest === null || player.bestLapMs < prevBest);
+    if (isNewRecord && player.bestLapMs !== null) {
+      this.profile.bestLaps[spline.def.id] = Math.round(player.bestLapMs);
+    }
+
+    const medal = computeMedal(player.bestLapMs, spline.def.medalTimesMs);
+    if (medal && isBetterMedal(medal, this.profile.medals[spline.def.id])) {
+      this.profile.medals[spline.def.id] = medal;
+    }
+
+    let grandPrixInfo: RaceTelemetry['grandPrix'];
+    let isGrandPrixWin = false;
+    if (this.gameMode === 'grand-prix') {
+      const standings = this.grandPrix.recordStageResults(this.vehicles);
+      isGrandPrixWin = this.grandPrix.isFinalStage && this.grandPrix.getPlayerChampionshipRank() === 1;
+      grandPrixInfo = {
+        stageIndex: this.grandPrix.stageIndex,
+        totalStages: this.grandPrix.totalStages,
+        isFinalStage: this.grandPrix.isFinalStage,
+        standings,
+      };
+    }
+
+    const { xpEarned, leveledUp } = awardRaceXp(
+      this.profile,
+      player.rank,
+      this.gameMode,
+      player.totalDriftScore,
+      isGrandPrixWin
+    );
+    saveProfile(this.profile);
+
+    const telemetry: RaceTelemetry = {
+      trackId: spline.def.id,
+      trackName: `${spline.def.name} // ${spline.def.cnName}`,
+      carName: player.carSpec.name,
+      rank: player.rank,
+      totalCars: this.vehicles.length,
+      finishTimeMs: player.finishTimeMs ?? player.raceTimeMs,
+      bestLapMs: player.bestLapMs,
+      isNewRecord,
+      topSpeedKmh: Math.round(player.topSpeedReached * 3.6),
+      totalDriftScore: Math.round(player.totalDriftScore),
+      nearMissCount: player.nearMissCount,
+      obstacleSmashCount: player.obstacleSmashCount,
+      mode: this.gameMode,
+      difficulty: this.aiDifficulty,
+      medal,
+      eliminatedOut,
+      xpEarned,
+      leveledUp,
+      grandPrix: grandPrixInfo,
+    };
+    this.menu.showFinish(telemetry);
   }
 
   private fixedUpdate(dt: number): void {
@@ -443,23 +564,19 @@ export class GameApp {
     for (const v of this.vehicles) {
       if (v.isPlayer) {
         const inputToUse =
-          this.phase === 'finished'
+          this.phase === 'finished' || v.eliminated
             ? {
-                ...computeAIInput(v, null, this.vehicles, spline, this.obstacleSystem?.states),
-                throttle: 0.45,
+                ...computeAIInput(v, null, this.vehicles, spline, this.obstacleSystem?.states, this.aiDifficulty),
+                throttle: 0.4,
                 nitro: false,
               }
             : playerInput;
         const wasBoosting = v.isBoosting;
         stepVehiclePhysics(v, inputToUse, spline, dt, true, events);
-        if (v.isBoosting && !wasBoosting) {
-          this.audio.playNitroBurst(v.isOverdrive);
-        }
-        if (v.justWallHit) {
-          this.audio.playWallScrape();
-        }
+        if (v.isBoosting && !wasBoosting) this.audio.playNitroBurst(v.isOverdrive);
+        if (v.justWallHit) this.audio.playWallScrape();
       } else {
-        const aiIn = computeAIInput(v, player, this.vehicles, spline, this.obstacleSystem?.states);
+        const aiIn = computeAIInput(v, player, this.vehicles, spline, this.obstacleSystem?.states, this.aiDifficulty);
         stepVehiclePhysics(v, aiIn, spline, dt, true);
       }
     }
@@ -469,7 +586,17 @@ export class GameApp {
     }
     resolveVehicleCollisionsAndNearMiss(this.vehicles, spline, events);
 
-    // Trigger SFX for player events
+    // Elimination mode knockout countdown
+    if (this.gameMode === 'elimination' && this.phase === 'racing') {
+      const elimRes = this.elimination.step(dt, this.vehicles, events);
+      if (elimRes.eliminatedId) this.audio.playEliminationBeep(true);
+      if (elimRes.playerEliminated) {
+        this.finalizeRace(player, spline, true);
+      } else if (elimRes.winnerId === player.id) {
+        this.finalizeRace(player, spline, false);
+      }
+    }
+
     for (const ev of events) {
       if (ev.type === 'transform-maglev') this.audio.playTransform(true);
       if (ev.type === 'transform-street') this.audio.playTransform(false);
@@ -477,36 +604,14 @@ export class GameApp {
       if (ev.type === 'near-miss' || ev.type === 'drone-evade') this.audio.playNearMiss();
       if (ev.type === 'obstacle-hit') this.audio.playObstacleHit();
       if (ev.type === 'obstacle-smash') this.audio.playObstacleSmash();
+      if (ev.type === 'elimination-warn') this.audio.playEliminationBeep(false);
       if (ev.type === 'lap' || ev.type === 'final-lap') this.audio.playLapComplete(false);
       if (ev.type === 'finish') this.audio.playLapComplete(true);
       this.pendingEvents.push(ev);
     }
 
     if (player.finished && !this.finishShown) {
-      this.finishShown = true;
-      this.phase = 'finished';
-      const prevBest = this.loadBestLap(spline.def.id);
-      const isNewRecord =
-        player.bestLapMs !== null && (prevBest === null || player.bestLapMs < prevBest);
-      if (isNewRecord && player.bestLapMs !== null) {
-        this.saveBestLap(spline.def.id, player.bestLapMs);
-      }
-      const telemetry: RaceTelemetry = {
-        trackId: spline.def.id,
-        trackName: `${spline.def.name} // ${spline.def.cnName}`,
-        carName: player.carSpec.name,
-        rank: player.rank,
-        totalCars: this.vehicles.length,
-        finishTimeMs: player.finishTimeMs ?? player.raceTimeMs,
-        bestLapMs: player.bestLapMs,
-        isNewRecord,
-        topSpeedKmh: Math.round(player.topSpeedReached * 3.6),
-        totalDriftScore: Math.round(player.totalDriftScore),
-        nearMissCount: player.nearMissCount,
-        obstacleSmashCount: player.obstacleSmashCount,
-        mode: this.gameMode,
-      };
-      this.menu.showFinish(telemetry);
+      this.finalizeRace(player, spline, false);
     }
   }
 
@@ -516,9 +621,10 @@ export class GameApp {
     if (this.phase === 'menu') {
       const targetMorph = this.hangarMorphPreview ? 1 : 0;
       this.hangarMorphValue += (targetMorph - this.hangarMorphValue) * (1 - Math.exp(-7 * frameDt));
-      this.hangarCarMesh?.updateShowcase(this.elapsedSec, this.hangarMorphValue);
-      this.cameraRig.updateHangar(this.elapsedSec);
-      this.postFXHangar.render(0, this.hangarMorphValue * 0.25, this.elapsedSec);
+      this.hangarRevBoost = Math.max(0, this.hangarRevBoost - frameDt * 1.4);
+      this.hangarCarMesh?.updateShowcase(this.elapsedSec, this.hangarMorphValue, this.hangarRevBoost);
+      this.cameraRig.updateHangar(this.elapsedSec, frameDt);
+      this.postFXHangar.render(0, this.hangarMorphValue * 0.2 + this.hangarRevBoost * 0.15, this.elapsedSec);
       return;
     }
 
@@ -549,14 +655,25 @@ export class GameApp {
       this.pendingEvents = [];
     }
 
+    const modeCtx: HudModeContext = {
+      mode: this.gameMode,
+      eliminationTimerSec: this.elimination.timerSec,
+      eliminationLastId: this.elimination.getLastActiveId(this.vehicles),
+      gpStageText:
+        this.gameMode === 'grand-prix'
+          ? `GRAND PRIX STAGE ${this.grandPrix.stageIndex + 1}/${this.grandPrix.totalStages}`
+          : undefined,
+    };
+
     this.hud.update(
       player,
       this.vehicles,
       spline,
       frameDt,
       fps,
-      this.loadBestLap(spline.def.id),
-      this.obstacleSystem?.states
+      this.profile.bestLaps[spline.def.id] ?? null,
+      this.obstacleSystem?.states,
+      modeCtx
     );
     this.audio.update(player, this.phase === 'racing' || this.phase === 'countdown', frameDt);
 
@@ -571,24 +688,30 @@ export class GameApp {
     this.postFXRace.render(speedNorm, boostAmt, this.elapsedSec);
   }
 
-  private loadBestLap(trackId: string): number | null {
-    try {
-      const raw = localStorage.getItem(`${STORAGE_PREFIX}${trackId}`);
-      if (!raw) return null;
-      const val = Number(raw);
-      return Number.isFinite(val) && val > 0 ? val : null;
-    } catch {
-      return null;
-    }
-  }
+  private readonly handlePointerDown = (e: PointerEvent): void => {
+    if (this.phase !== 'menu') return;
+    this.isDraggingOrbit = true;
+    this.lastPointerX = e.clientX;
+    this.lastPointerY = e.clientY;
+  };
 
-  private saveBestLap(trackId: string, ms: number): void {
-    try {
-      localStorage.setItem(`${STORAGE_PREFIX}${trackId}`, String(Math.round(ms)));
-    } catch {
-      // Ignore storage quota errors
-    }
-  }
+  private readonly handlePointerMove = (e: PointerEvent): void => {
+    if (!this.isDraggingOrbit || this.phase !== 'menu') return;
+    const dx = e.clientX - this.lastPointerX;
+    const dy = e.clientY - this.lastPointerY;
+    this.lastPointerX = e.clientX;
+    this.lastPointerY = e.clientY;
+    this.cameraRig.dragHangarOrbit(dx, dy);
+  };
+
+  private readonly handlePointerUp = (): void => {
+    this.isDraggingOrbit = false;
+  };
+
+  private readonly handleWheel = (e: WheelEvent): void => {
+    if (this.phase !== 'menu') return;
+    this.cameraRig.zoomHangar(e.deltaY);
+  };
 
   private readonly handleResize = (): void => {
     const w = window.innerWidth;
@@ -610,6 +733,8 @@ export class GameApp {
     this.postFXHangar.dispose();
     this.envRenderTarget.dispose();
     this.renderer.dispose();
+    window.removeEventListener('pointermove', this.handlePointerMove);
+    window.removeEventListener('pointerup', this.handlePointerUp);
     window.removeEventListener('resize', this.handleResize);
   }
 }

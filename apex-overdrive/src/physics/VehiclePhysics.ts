@@ -56,6 +56,7 @@ export function createVehicleState(
     visualPitch: 0,
     wheelSpin: 0,
     steerVisual: 0,
+    brakingIntensity: 0,
     mode: 'street',
     morphFactor: 0,
     isDrifting: false,
@@ -90,6 +91,7 @@ export function createVehicleState(
     lastLapMs: null,
     finished: false,
     finishTimeMs: null,
+    eliminated: false,
     rank: 1,
     wrongWay: false,
     simTime: 0,
@@ -529,6 +531,12 @@ export function stepVehiclePhysics(
   state.speed = Math.hypot(state.vs, state.vd);
   if (state.speed > state.topSpeedReached) state.topSpeedReached = state.speed;
   state.wheelSpin += state.vs * dt * 2.2;
+  state.brakingIntensity = damp(
+    state.brakingIntensity,
+    input.brake > 0.1 && state.vs > 8 ? 1 : 0,
+    10,
+    dt
+  );
 
   const targetVisualYaw = state.isDrifting ? state.driftDir * 0.24 : 0;
   const targetVisualRoll = clamp(
@@ -625,6 +633,7 @@ export function resolveVehicleCollisionsAndNearMiss(
     for (let j = i + 1; j < vehicles.length; j++) {
       const a = vehicles[i];
       const b = vehicles[j];
+      if (a.eliminated || b.eliminated) continue;
       const ds = track.signedDeltaS(a.s, b.s);
       const dd = b.d - a.d;
       const dh = Math.abs(b.h - a.h);
@@ -675,8 +684,11 @@ export function resolveVehicleCollisionsAndNearMiss(
     }
   }
 
-  // Update race rankings
-  const sorted = [...vehicles].sort((a, b) => b.totalProgress - a.totalProgress);
+  // Update race rankings (active racers always ahead of eliminated ones)
+  const sorted = [...vehicles].sort((a, b) => {
+    if (a.eliminated !== b.eliminated) return a.eliminated ? 1 : -1;
+    return b.totalProgress - a.totalProgress;
+  });
   for (let i = 0; i < sorted.length; i++) {
     sorted[i].rank = i + 1;
   }
@@ -694,6 +706,7 @@ export function resolveObstacleCollisions(
     const halfHitD = obs.def.width * 0.5 + 0.95;
 
     for (const v of vehicles) {
+      if (v.eliminated) continue;
       const ds = track.signedDeltaS(v.s, obs.s);
       const dd = v.d - obs.currentD;
       const absDs = Math.abs(ds);

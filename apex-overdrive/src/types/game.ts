@@ -1,8 +1,13 @@
 export type TrackZoneType = 'street' | 'maglev' | 'tunnel';
+export type TrackBiome = 'metropolis' | 'canyon' | 'orbital';
 export type DriveMode = 'street' | 'maglev';
 export type ObstacleType = 'barricade' | 'drone' | 'pylon';
 export type GamePhase = 'menu' | 'countdown' | 'racing' | 'paused' | 'finished';
-export type GameMode = 'race' | 'time-attack';
+export type GameMode = 'grand-prix' | 'race' | 'elimination' | 'time-attack';
+export type AIDifficulty = 'rookie' | 'pro' | 'apex';
+export type MedalTier = 'gold' | 'silver' | 'bronze' | null;
+export type LobbyTab = 'lobby' | 'garage' | 'circuits';
+export type GarageCameraPreset = 'hero' | 'rear' | 'pods' | 'top';
 export type GraphicsQuality = 'high' | 'low';
 export type CameraMode = 'chase' | 'low' | 'wide';
 
@@ -27,6 +32,16 @@ export interface CarSpec {
   driftChargeRate: number;
   /** Multiplier around 1.0 */
   maglevBonus: number;
+}
+
+export interface CarLivery {
+  id: string;
+  name: string;
+  cnName: string;
+  swatch: string;
+  bodyColor: string | null;
+  primaryColor: string | null;
+  accentColor: string | null;
 }
 
 export interface TrackControlPoint {
@@ -70,7 +85,14 @@ export interface TrackDef {
   name: string;
   cnName: string;
   subtitle: string;
+  biome: TrackBiome;
+  difficulty: 1 | 2 | 3;
   laps: number;
+  medalTimesMs: {
+    gold: number;
+    silver: number;
+    bronze: number;
+  };
   skyTopHex: number;
   skyHorizonHex: number;
   fogHex: number;
@@ -122,19 +144,20 @@ export interface VehicleState {
   visualPitch: number;
   wheelSpin: number;
   steerVisual: number;
+  brakingIntensity: number;
 
   mode: DriveMode;
   /** 0 = street wheels, 1 = maglev hover pods */
   morphFactor: number;
 
   isDrifting: boolean;
-  driftDir: number; // -1 left, 0 none, +1 right
+  driftDir: number;
   driftTime: number;
   driftTier: 0 | 1 | 2 | 3;
   driftComboScore: number;
   totalDriftScore: number;
 
-  nitro: number; // 0..100
+  nitro: number;
   isBoosting: boolean;
   isOverdrive: boolean;
   miniTurboTimer: number;
@@ -162,15 +185,13 @@ export interface VehicleState {
   lastLapMs: number | null;
   finished: boolean;
   finishTimeMs: number | null;
+  eliminated: boolean;
   rank: number;
   wrongWay: boolean;
 
-  /** Smooth race clock in seconds used for hover bob & effects */
   simTime: number;
-  /** Total elapsed race time in ms */
   raceTimeMs: number;
 
-  /** Edge-trigger tracking flags */
   justLanded: boolean;
   justWallHit: boolean;
 }
@@ -189,7 +210,10 @@ export type HudEventType =
   | 'wrong-way'
   | 'obstacle-hit'
   | 'obstacle-smash'
-  | 'drone-evade';
+  | 'drone-evade'
+  | 'elimination'
+  | 'elimination-warn'
+  | 'medal';
 
 export interface HudEvent {
   id: number;
@@ -198,6 +222,23 @@ export interface HudEvent {
   sublabel?: string;
   color: string;
   ttl: number;
+}
+
+export interface GrandPrixStanding {
+  id: string;
+  name: string;
+  isPlayer: boolean;
+  points: number;
+  lastPoints: number;
+  lastRank: number;
+  color: string;
+}
+
+export interface GrandPrixState {
+  active: boolean;
+  trackIds: string[];
+  stageIndex: number;
+  standings: GrandPrixStanding[];
 }
 
 export interface RaceTelemetry {
@@ -214,4 +255,15 @@ export interface RaceTelemetry {
   nearMissCount: number;
   obstacleSmashCount: number;
   mode: GameMode;
+  difficulty: AIDifficulty;
+  medal: MedalTier;
+  eliminatedOut?: boolean;
+  xpEarned: number;
+  leveledUp?: boolean;
+  grandPrix?: {
+    stageIndex: number;
+    totalStages: number;
+    isFinalStage: boolean;
+    standings: GrandPrixStanding[];
+  };
 }

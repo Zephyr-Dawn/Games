@@ -1,6 +1,6 @@
 import * as THREE from 'three';
 import { TrackSpline } from '../track/TrackSpline';
-import { CameraMode, VehicleState } from '../types/game';
+import { CameraMode, GarageCameraPreset, LobbyTab, VehicleState } from '../types/game';
 
 interface CamOffset {
   distBack: number;
@@ -25,6 +25,18 @@ export class CameraRig {
   private readonly currentUp = new THREE.Vector3(0, 1, 0);
   private shakeIntensity = 0;
   private initialized = false;
+
+  // Interactive Hangar / Garage Orbit State
+  private hangarTab: LobbyTab = 'lobby';
+  private orbitYaw = 0.68;
+  private orbitPitch = 0.24;
+  private orbitDist = 8.0;
+  private targetYaw = 0.68;
+  private targetPitch = 0.24;
+  private targetDist = 8.0;
+  private targetLookOffset = new THREE.Vector3(0, 0.72, 0);
+  private currentLookOffset = new THREE.Vector3(0, 0.72, 0);
+  private garageUserDragging = false;
 
   private readonly desiredPos = new THREE.Vector3();
   private readonly desiredLook = new THREE.Vector3();
@@ -58,14 +70,84 @@ export class CameraRig {
     this.updateRace(player, track, 0.016);
   }
 
-  updateHangar(elapsedSec: number): void {
-    const angle = 0.78 + Math.sin(elapsedSec * 0.28) * 0.48;
-    const dist = 8.4;
-    this.camera.position.set(Math.sin(angle) * dist, 2.45 + Math.sin(elapsedSec * 0.5) * 0.12, Math.cos(angle) * dist);
+  setHangarTab(tab: LobbyTab): void {
+    this.hangarTab = tab;
+    this.garageUserDragging = false;
+    if (tab === 'lobby') {
+      this.targetYaw = 0.64;
+      this.targetPitch = 0.22;
+      this.targetDist = 7.7;
+      this.targetLookOffset.set(0.0, 0.78, 0.0);
+    } else if (tab === 'garage') {
+      this.setGaragePreset('hero');
+    } else {
+      this.targetYaw = 1.15;
+      this.targetPitch = 0.34;
+      this.targetDist = 9.4;
+      this.targetLookOffset.set(0.0, 0.6, 0.0);
+    }
+  }
+
+  setGaragePreset(preset: GarageCameraPreset): void {
+    this.garageUserDragging = false;
+    if (preset === 'hero') {
+      this.targetYaw = 0.72;
+      this.targetPitch = 0.22;
+      this.targetDist = 7.6;
+      this.targetLookOffset.set(0.35, 0.72, 0.0);
+    } else if (preset === 'rear') {
+      this.targetYaw = 0.28;
+      this.targetPitch = 0.16;
+      this.targetDist = 6.2;
+      this.targetLookOffset.set(0.0, 0.68, 0.9);
+    } else if (preset === 'pods') {
+      this.targetYaw = 1.48;
+      this.targetPitch = 0.09;
+      this.targetDist = 5.4;
+      this.targetLookOffset.set(0.0, 0.48, 0.0);
+    } else {
+      this.targetYaw = 0.4;
+      this.targetPitch = 1.08;
+      this.targetDist = 8.4;
+      this.targetLookOffset.set(0.0, 0.5, 0.0);
+    }
+  }
+
+  dragHangarOrbit(dx: number, dy: number): void {
+    this.garageUserDragging = true;
+    this.targetYaw -= dx * 0.008;
+    this.targetPitch = THREE.MathUtils.clamp(this.targetPitch + dy * 0.006, 0.06, 1.18);
+  }
+
+  zoomHangar(delta: number): void {
+    this.targetDist = THREE.MathUtils.clamp(this.targetDist + delta * 0.004, 4.4, 11.2);
+  }
+
+  updateHangar(elapsedSec: number, dt = 0.016): void {
+    let goalYaw = this.targetYaw;
+    if (this.hangarTab === 'lobby' && !this.garageUserDragging) {
+      goalYaw = this.targetYaw + Math.sin(elapsedSec * 0.22) * 0.34;
+    } else if (this.hangarTab === 'circuits') {
+      goalYaw = this.targetYaw + Math.sin(elapsedSec * 0.16) * 0.45;
+    }
+
+    const k = 1 - Math.exp(-6.5 * dt);
+    this.orbitYaw += (goalYaw - this.orbitYaw) * k;
+    this.orbitPitch += (this.targetPitch - this.orbitPitch) * k;
+    this.orbitDist += (this.targetDist - this.orbitDist) * k;
+    this.currentLookOffset.lerp(this.targetLookOffset, k);
+
+    const cosP = Math.cos(this.orbitPitch);
+    const sinP = Math.sin(this.orbitPitch);
+    this.camera.position.set(
+      Math.sin(this.orbitYaw) * cosP * this.orbitDist,
+      sinP * this.orbitDist + 0.55,
+      Math.cos(this.orbitYaw) * cosP * this.orbitDist
+    );
     this.camera.up.set(0, 1, 0);
-    this.camera.lookAt(0, 0.72, 0);
-    if (Math.abs(this.camera.fov - 46) > 0.1) {
-      this.camera.fov = 46;
+    this.camera.lookAt(this.currentLookOffset);
+    if (Math.abs(this.camera.fov - 45) > 0.1) {
+      this.camera.fov = 45;
       this.camera.updateProjectionMatrix();
     }
   }
