@@ -1,0 +1,126 @@
+import { TrackDef } from '../types/game';
+
+/**
+ * Coordinate convention:
+ * - CP0 at (0, 0, 0) moving toward -Z (straight start/finish).
+ * - Right-handed banking: negative bankDeg lifts left edge (for right turns);
+ *   positive bankDeg lifts right edge (for left turns).
+ */
+export const TRACK_PRESETS: TrackDef[] = [
+  {
+    id: 'neo-tokyo-skyway',
+    name: 'NEO-TOKYO SKYWAY',
+    cnName: '霓虹天路',
+    subtitle: '高架赛博都市 · 极速光隧 · 高倾角反重力天环',
+    laps: 3,
+    skyTopHex: 0x060d1c,
+    skyHorizonHex: 0x162642,
+    fogHex: 0x0c172c,
+    accentHex: 0x38d9f5,
+    controlPoints: [
+      { x: 0, y: 0, z: 0, bankDeg: 0, halfWidth: 12.5, zone: 'street' },
+      { x: 0, y: 0, z: -175, bankDeg: 0, halfWidth: 12.5, zone: 'street' },
+      { x: 45, y: 2, z: -335, bankDeg: -10, halfWidth: 12.0, zone: 'street' },
+      { x: 185, y: 7, z: -425, bankDeg: -15, halfWidth: 12.0, zone: 'street' },
+      { x: 350, y: 12, z: -400, bankDeg: -12, halfWidth: 11.5, zone: 'tunnel' },
+      { x: 470, y: 12, z: -275, bankDeg: -10, halfWidth: 11.5, zone: 'tunnel' },
+      { x: 515, y: 10, z: -115, bankDeg: 8, halfWidth: 12.0, zone: 'street' },
+      { x: 495, y: 16, z: 55, bankDeg: -10, halfWidth: 12.5, zone: 'street' },
+      { x: 425, y: 26, z: 215, bankDeg: -18, halfWidth: 13.0, zone: 'maglev' },
+      { x: 295, y: 34, z: 345, bankDeg: -22, halfWidth: 13.0, zone: 'maglev' },
+      { x: 135, y: 28, z: 395, bankDeg: -16, halfWidth: 13.0, zone: 'maglev' },
+      { x: 15, y: 16, z: 325, bankDeg: -12, halfWidth: 12.5, zone: 'maglev' },
+      { x: -12, y: 5, z: 185, bankDeg: -3, halfWidth: 12.5, zone: 'street' },
+    ],
+    boostPads: [
+      { sRatio: 0.055, d: 0, length: 18, width: 5.5 },
+      { sRatio: 0.16, d: -4.2, length: 16, width: 4.5 },
+      { sRatio: 0.28, d: 3.0, length: 18, width: 5.0 },
+      { sRatio: 0.36, d: -2.5, length: 18, width: 5.0 },
+      { sRatio: 0.50, d: 0, length: 18, width: 5.5 },
+      { sRatio: 0.62, d: 4.0, length: 20, width: 5.5 },
+      { sRatio: 0.72, d: -3.5, length: 20, width: 5.5 },
+      { sRatio: 0.84, d: 2.0, length: 18, width: 5.0 },
+      { sRatio: 0.935, d: 0, length: 22, width: 6.0 },
+    ],
+    jumpRamps: [
+      { sStartRatio: 0.435, length: 30, height: 4.2, dMin: -5.5, dMax: 5.5 },
+      { sStartRatio: 0.885, length: 28, height: 3.6, dMin: -4.5, dMax: 4.5 },
+    ],
+    obstacles: [
+      { id: 'nt-b1', type: 'barricade', sRatio: 0.085, d: -5.2, width: 4.0, height: 1.5 },
+      { id: 'nt-p1', type: 'pylon', sRatio: 0.13, d: 4.8, width: 1.5, height: 2.2 },
+      { id: 'nt-d1', type: 'drone', sRatio: 0.21, d: 0, width: 2.8, height: 1.8, patrolAmp: 5.5, patrolSpeed: 1.15, patrolPhase: 0.2 },
+      { id: 'nt-b2', type: 'barricade', sRatio: 0.255, d: 4.5, width: 3.8, height: 1.5 },
+      { id: 'nt-p2', type: 'pylon', sRatio: 0.32, d: -4.5, width: 1.5, height: 2.2 },
+      { id: 'nt-d2', type: 'drone', sRatio: 0.39, d: 1.0, width: 2.8, height: 1.8, patrolAmp: 5.2, patrolSpeed: 1.3, patrolPhase: 1.7 },
+      { id: 'nt-b3', type: 'barricade', sRatio: 0.545, d: -4.8, width: 4.0, height: 1.5 },
+      { id: 'nt-p3', type: 'pylon', sRatio: 0.585, d: 5.2, width: 1.5, height: 2.2 },
+      { id: 'nt-d3', type: 'drone', sRatio: 0.67, d: 0, width: 2.8, height: 1.8, patrolAmp: 6.2, patrolSpeed: 1.25, patrolPhase: 3.1 },
+      { id: 'nt-b4', type: 'barricade', sRatio: 0.76, d: 5.0, width: 4.0, height: 1.5 },
+      { id: 'nt-p4', type: 'pylon', sRatio: 0.805, d: -4.6, width: 1.5, height: 2.2 },
+      { id: 'nt-d4', type: 'drone', sRatio: 0.96, d: -0.5, width: 2.8, height: 1.8, patrolAmp: 5.0, patrolSpeed: 1.1, patrolPhase: 0.9 },
+    ],
+  },
+  {
+    id: 'quantum-citadel',
+    name: 'QUANTUM CITADEL',
+    cnName: '量子环廊',
+    subtitle: '双磁轨超载走廊 · 高速 S 弯 · 双光隧穿梭',
+    laps: 3,
+    skyTopHex: 0x080c1a,
+    skyHorizonHex: 0x1b2340,
+    fogHex: 0x10172b,
+    accentHex: 0x64b5ff,
+    controlPoints: [
+      { x: 0, y: 0, z: 0, bankDeg: 0, halfWidth: 12.5, zone: 'street' },
+      { x: 0, y: 2, z: -195, bankDeg: 0, halfWidth: 12.5, zone: 'street' },
+      { x: 75, y: 12, z: -365, bankDeg: -16, halfWidth: 13.0, zone: 'maglev' },
+      { x: 245, y: 22, z: -425, bankDeg: -18, halfWidth: 13.0, zone: 'maglev' },
+      { x: 425, y: 18, z: -365, bankDeg: 10, halfWidth: 12.0, zone: 'street' },
+      { x: 560, y: 12, z: -260, bankDeg: -14, halfWidth: 11.5, zone: 'tunnel' },
+      { x: 580, y: 10, z: -85, bankDeg: -12, halfWidth: 11.5, zone: 'tunnel' },
+      { x: 485, y: 14, z: 75, bankDeg: -14, halfWidth: 12.0, zone: 'street' },
+      { x: 375, y: 24, z: 225, bankDeg: -18, halfWidth: 13.0, zone: 'maglev' },
+      { x: 215, y: 32, z: 365, bankDeg: -20, halfWidth: 13.0, zone: 'maglev' },
+      { x: 35, y: 20, z: 390, bankDeg: -16, halfWidth: 13.0, zone: 'maglev' },
+      { x: -100, y: 10, z: 280, bankDeg: -12, halfWidth: 12.0, zone: 'tunnel' },
+      { x: -50, y: 3, z: 145, bankDeg: 5, halfWidth: 12.5, zone: 'street' },
+    ],
+    boostPads: [
+      { sRatio: 0.045, d: 0, length: 18, width: 5.5 },
+      { sRatio: 0.145, d: -4.0, length: 20, width: 5.2 },
+      { sRatio: 0.23, d: 3.5, length: 20, width: 5.2 },
+      { sRatio: 0.34, d: -2.0, length: 18, width: 5.0 },
+      { sRatio: 0.44, d: 2.5, length: 18, width: 5.0 },
+      { sRatio: 0.56, d: 0, length: 18, width: 5.5 },
+      { sRatio: 0.67, d: 4.0, length: 20, width: 5.5 },
+      { sRatio: 0.77, d: -4.0, length: 20, width: 5.5 },
+      { sRatio: 0.87, d: 0, length: 18, width: 5.2 },
+      { sRatio: 0.945, d: 0, length: 22, width: 6.0 },
+    ],
+    jumpRamps: [
+      { sStartRatio: 0.31, length: 28, height: 4.0, dMin: -5.0, dMax: 5.0 },
+      { sStartRatio: 0.60, length: 30, height: 4.5, dMin: -5.5, dMax: 5.5 },
+      { sStartRatio: 0.895, length: 26, height: 3.4, dMin: -4.5, dMax: 4.5 },
+    ],
+    obstacles: [
+      { id: 'qc-b1', type: 'barricade', sRatio: 0.08, d: 4.8, width: 4.0, height: 1.5 },
+      { id: 'qc-p1', type: 'pylon', sRatio: 0.12, d: -5.0, width: 1.5, height: 2.2 },
+      { id: 'qc-d1', type: 'drone', sRatio: 0.185, d: 0, width: 2.8, height: 1.8, patrolAmp: 5.8, patrolSpeed: 1.25, patrolPhase: 0.5 },
+      { id: 'qc-b2', type: 'barricade', sRatio: 0.265, d: -4.6, width: 3.8, height: 1.5 },
+      { id: 'qc-p2', type: 'pylon', sRatio: 0.385, d: 4.6, width: 1.5, height: 2.2 },
+      { id: 'qc-d2', type: 'drone', sRatio: 0.485, d: -0.5, width: 2.8, height: 1.8, patrolAmp: 5.5, patrolSpeed: 1.35, patrolPhase: 2.2 },
+      { id: 'qc-b3', type: 'barricade', sRatio: 0.535, d: 4.4, width: 3.8, height: 1.5 },
+      { id: 'qc-p3', type: 'pylon', sRatio: 0.645, d: -5.2, width: 1.5, height: 2.2 },
+      { id: 'qc-d3', type: 'drone', sRatio: 0.72, d: 0.5, width: 2.8, height: 1.8, patrolAmp: 6.2, patrolSpeed: 1.2, patrolPhase: 1.1 },
+      { id: 'qc-b4', type: 'barricade', sRatio: 0.81, d: -4.8, width: 4.0, height: 1.5 },
+      { id: 'qc-p4', type: 'pylon', sRatio: 0.85, d: 4.8, width: 1.5, height: 2.2 },
+      { id: 'qc-d4', type: 'drone', sRatio: 0.965, d: 0, width: 2.8, height: 1.8, patrolAmp: 5.2, patrolSpeed: 1.15, patrolPhase: 3.6 },
+    ],
+  },
+];
+
+export function getTrackDefById(id: string): TrackDef {
+  return TRACK_PRESETS.find((t) => t.id === id) ?? TRACK_PRESETS[0];
+}
